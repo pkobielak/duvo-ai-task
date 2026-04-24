@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="refresh" content="3">
+  <title>Sandbox Orchestrator</title>
+  <style>
+    body { font-family: -apple-system, system-ui, sans-serif; margin: 2rem auto; max-width: 1000px; color: #222; }
+    h1 { margin-bottom: 0.25rem; }
+    .muted { color: #888; font-size: 0.9rem; }
+    section { margin-top: 1.75rem; }
+    form.inline { display: inline; }
+    button { cursor: pointer; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+    th, td { padding: 0.4rem 0.6rem; text-align: left; border-bottom: 1px solid #eee; }
+    th { background: #f6f6f6; font-weight: 600; }
+    tr.status-queued td { background: #fffae6; }
+    tr.status-running td { background: #eaf7ee; }
+    tr.status-failed td { background: #fdecec; }
+    tr.status-terminated td { color: #888; }
+    code { font-family: ui-monospace, Menlo, monospace; font-size: 0.85rem; }
+    a { color: #0a58ca; }
+    .counts span { display: inline-block; margin-right: 1rem; }
+    .counts .num { font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Sandbox Orchestrator</h1>
+  <div class="muted">
+    auto-refresh every 3s &middot; {{ now.strftime('%H:%M:%S UTC') }}
+    &middot; TTL: {{ (ttl_seconds // 60)|int }}m
+  </div>
+
+  <section>
+    <h2>State</h2>
+    <div class="counts">
+      <span>queue depth: <span class="num">{{ queued }}</span></span>
+      <span>running: <span class="num">{{ counts.running }}</span></span>
+      <span>queued: <span class="num">{{ counts.queued }}</span></span>
+      <span>failed: <span class="num">{{ counts.failed }}</span></span>
+      <span>terminated: <span class="num">{{ counts.terminated }}</span></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Create sandbox</h2>
+    <form method="post" action="/jobs">
+      <label>type:
+        <select name="type">
+          {% for t in supported_types %}
+          <option value="{{ t }}">{{ t }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">Create</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Sandboxes ({{ records|length }})</h2>
+    {% if records %}
+    <table>
+      <thead>
+        <tr>
+          <th>job</th><th>type</th><th>status</th><th>container</th>
+          <th>url</th><th>created</th><th>started</th><th>ttl left</th><th>terminated</th><th>error</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for r in records %}
+        <tr class="status-{{ r.status }}">
+          <td><code>{{ r.job_id }}</code></td>
+          <td>{{ r.type }}</td>
+          <td>{{ r.status }}</td>
+          <td>{% if r.container_id %}<code>{{ r.container_id[:12] }}</code>{% else %}&mdash;{% endif %}</td>
+          <td>{% if r.url %}<a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.url }}</a>{% else %}&mdash;{% endif %}</td>
+          <td>{{ r.created_at.strftime('%H:%M:%S') }}</td>
+          <td>{{ r.started_at.strftime('%H:%M:%S') if r.started_at else '&mdash;'|safe }}</td>
+          <td>
+            {% if r.status == 'running' and r.expires_at %}
+              {% set secs = ((r.expires_at - now).total_seconds())|int %}
+              {% if secs > 0 %}
+                {{ (secs // 60)|int }}m {{ (secs % 60)|int }}s
+              {% else %}
+                <em>expired (reaping)</em>
+              {% endif %}
+            {% else %}&mdash;{% endif %}
+          </td>
+          <td>{{ r.terminated_at.strftime('%H:%M:%S') if r.terminated_at else '&mdash;'|safe }}</td>
+          <td>{% if r.error %}<code>{{ r.error }}</code>{% else %}&mdash;{% endif %}</td>
+          <td>
+            {% if r.status in ['queued', 'running'] %}
+            <form class="inline" method="post" action="/sandboxes/{{ r.job_id }}/destroy"
+                  onsubmit="return confirm('Destroy {{ r.job_id }}?');">
+              <button type="submit">Destroy</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">No sandboxes yet. Create one above.</p>
+    {% endif %}
+  </section>
+</body>
+</html>
